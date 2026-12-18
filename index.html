@@ -178,9 +178,15 @@ textarea{min-height:90px;resize:vertical}
 <div class="toast" id="toast"></div>
 
 <script>
+/* ★ 把你的 Apps Script /exec 網址貼在下面的引號裡 ★ */
+const DEFAULT_URL = '';
+
 /* ---------- 設定 ---------- */
 const store = {
-  get(k){ try{ return localStorage.getItem(k) || '' }catch(e){ return mem[k] || '' } },
+  get(k){
+    let v=''; try{ v=localStorage.getItem(k) || '' }catch(e){ v=mem[k] || '' }
+    return (k==='psa_url' && !v) ? DEFAULT_URL : v;
+  },
   set(k,v){ try{ localStorage.setItem(k,v) }catch(e){ mem[k]=v } }
 };
 const mem = {};
@@ -358,7 +364,7 @@ async function addCerts(){
   }catch(e){ $('certStatus').textContent='❌ '+e.message; }
 }
 
-if(!store.get('psa_url')) openSettings(); else loadLib();
+if(!store.get('psa_url') || !store.get('psa_pass')) openSettings(); else loadLib();
 </script>
 </body>
 </html>
