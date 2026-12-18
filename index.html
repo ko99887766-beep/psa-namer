@@ -363,7 +363,7 @@ async function addCerts(){
     $('certs').value=''; loadLib();
   }catch(e){ $('certStatus').textContent='❌ '+e.message; }
 }
-
+try{ const k=new URLSearchParams(location.search).get('k'); if(k) store.set('psa_pass',k); }catch(e){}
 if(!store.get('psa_url') || !store.get('psa_pass')) openSettings(); else loadLib();
 </script>
 </body>
