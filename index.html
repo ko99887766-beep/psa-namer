@@ -238,16 +238,30 @@ function shrink(file,max=1600){
   });
 }
 
+let scanToken = 0;
 async function handleFile(file){
+  const my = ++scanToken;
   $('result').classList.add('hide');
   try{
     const dataUrl = await shrink(file);
     $('drop').innerHTML = '<img src="'+dataUrl+'">';
-    $('status').innerHTML = '<span class="spin"></span> 辨識中，約 5–15 秒…';
+    $('status').innerHTML = '<span class="spin"></span> 讀取卡號、比對名稱庫…';
     const r = await api({action:'identify', image:dataUrl.split(',')[1], mime:'image/jpeg'});
+    if(my!==scanToken) return;
     $('status').textContent = '';
     showResult(r);
-  }catch(e){ $('status').textContent = '❌ ' + e.message; }
+    if(r.via==='library') return;
+    // 名稱庫沒有 → 先顯示 AI 推測，背景上網找 PSA 實卡
+    $('badge').insertAdjacentHTML('beforeend','<div class="status" id="webWait"><span class="spin"></span> 名稱庫沒有這張，正在上網找 PSA 實卡…</div>');
+    try{
+      const w = await api({action:'web', ai:r.ai});
+      if(my!==scanToken) return;
+      showResult(w);
+    }catch(e){
+      if(my!==scanToken) return;
+      const el=$('webWait'); if(el) el.textContent='上網搜尋失敗：'+e.message+'（以上為 AI 推測）';
+    }
+  }catch(e){ if(my===scanToken) $('status').textContent = '❌ ' + e.message; }
 }
 
 /* ---------- 結果 ---------- */
@@ -273,7 +287,7 @@ function showResult(r){
     $('badge').innerHTML='<span class="badge ok">✅ PSA 名稱庫找到相同卡號'+(exact.cert?'（鑑定編號 '+exact.cert+'）':'')+'</span>';
   }else{
     fill(aiFields);
-    $('badge').innerHTML='<span class="badge warn">⚠️ AI 推測，送出前請確認'+(m.length?'，下方有相似卡可參考':'')+'</span>';
+    $('badge').innerHTML = r.via==='web' ? '<span class="badge ok" style="background:#13283a;color:#6fb6ff">🌐 網路上找到 PSA 實卡寫法，送出前請確認</span>' : '<span class="badge warn">⚠️ AI 推測，送出前請確認'+(m.length?'，下方有相似卡可參考':'')+'</span>';
   }
 
   const others=m.filter(x=>x!==exact);
@@ -338,18 +352,23 @@ function renderLib(){
 ['slabCam','slabLib'].forEach(id=>$(id).onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; if(fs.length) scanSlabs(fs); });
 
 async function scanSlabs(files){
-  const box=$('slabStatus'); const lines=[];
-  const show=extra=>box.innerHTML=lines.join('<br>')+(extra?'<br>'+extra:'');
-  for(let i=0;i<files.length;i++){
-    show('<span class="spin"></span> 處理第 '+(i+1)+' / '+files.length+' 張…');
-    try{
-      const dataUrl=await shrink(files[i],2000);
-      const r=await api({action:'scanSlab',image:dataUrl.split(',')[1],mime:'image/jpeg'});
-      const x=r.row||{};
-      lines.push('✅ '+esc(r.status)+'：'+esc([x.year,x.brand].join(' '))+(x.cardNo?' #'+esc(x.cardNo):'')+' · '+esc(x.subject)+(x.variety?' · '+esc(x.variety):''));
-    }catch(e){ lines.push('❌ 第 '+(i+1)+' 張：'+esc(e.message)); }
+  const box=$('slabStatus'); const lines=new Array(files.length).fill(null); let done=0;
+  const show=()=>box.innerHTML=lines.filter(Boolean).join('<br>')+(done<files.length?'<br><span class="spin"></span> 已完成 '+done+' / '+files.length+' 張…':'');
+  show();
+  let next=0;
+  async function worker(){
+    while(next<files.length){
+      const i=next++;
+      try{
+        const dataUrl=await shrink(files[i],1800);
+        const r=await api({action:'scanSlab',image:dataUrl.split(',')[1],mime:'image/jpeg'});
+        const x=r.row||{};
+        lines[i]='✅ '+esc(r.status)+'：'+esc([x.year,x.brand].join(' '))+(x.cardNo?' #'+esc(x.cardNo):'')+' · '+esc(x.subject)+(x.variety?' · '+esc(x.variety):'');
+      }catch(e){ lines[i]='❌ 第 '+(i+1)+' 張：'+esc(e.message); }
+      done++; show();
+    }
   }
-  show('');
+  await Promise.all([worker(),worker(),worker()]);   // 同時處理 3 張
   loadLib();
 }
 
@@ -363,7 +382,10 @@ async function addCerts(){
     $('certs').value=''; loadLib();
   }catch(e){ $('certStatus').textContent='❌ '+e.message; }
 }
+
+// 網址帶 ?k=密碼 就自動登入（例如 …/psa-namer/?k=0411）
 try{ const k=new URLSearchParams(location.search).get('k'); if(k) store.set('psa_pass',k); }catch(e){}
+
 if(!store.get('psa_url') || !store.get('psa_pass')) openSettings(); else loadLib();
 </script>
 </body>
